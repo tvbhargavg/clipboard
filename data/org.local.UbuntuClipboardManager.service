@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.local.UbuntuClipboardManager
+Exec=/usr/bin/ubuntu-clipboard-manager --daemon

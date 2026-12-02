@@ -1,0 +1,186 @@
+/* Windows 11-inspired modern styling for Ubuntu Clipboard Manager */
+
+window.clipboard-popup {
+    border-radius: 16px;
+    background-color: @window_bg_color;
+}
+
+.popup-shell {
+    padding: 12px 12px 10px 12px;
+}
+
+.popup-header {
+    padding: 2px 2px 6px 4px;
+}
+
+.popup-title {
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.popup-subtitle {
+    font-size: 0.75rem;
+    opacity: 0.65;
+}
+
+.header-icon-btn {
+    min-width: 28px;
+    min-height: 28px;
+    padding: 4px;
+    border-radius: 8px;
+}
+
+.search-box {
+    border-radius: 10px;
+    min-height: 36px;
+}
+
+.filter-strip {
+    margin-top: 2px;
+    margin-bottom: 2px;
+}
+
+.filter-pill {
+    min-height: 26px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.filter-pill:checked {
+    background-color: @accent_bg_color;
+    color: @accent_fg_color;
+}
+
+list.card-list {
+    background-color: transparent;
+}
+
+list.card-list > row {
+    background-color: transparent;
+    padding: 0;
+    margin: 4px 0;
+    border-radius: 12px;
+}
+
+list.card-list > row:selected,
+list.card-list > row:focus-visible {
+    background-color: transparent;
+    outline: none;
+}
+
+.clip-card {
+    background-color: @card_bg_color;
+    color: @card_fg_color;
+    border-radius: 12px;
+    padding: 10px 12px;
+    border: 1px solid alpha(@window_fg_color, 0.08);
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+list.card-list > row:hover .clip-card {
+    border-color: alpha(@accent_bg_color, 0.45);
+    background-color: mix(@card_bg_color, @accent_bg_color, 0.06);
+}
+
+list.card-list > row:selected .clip-card {
+    border-color: @accent_bg_color;
+    box-shadow: inset 0 0 0 1px alpha(@accent_bg_color, 0.55);
+    background-color: mix(@card_bg_color, @accent_bg_color, 0.10);
+}
+
+.clip-card-pinned {
+    border-left: 3px solid @accent_bg_color;
+}
+
+.clip-preview-text {
+    font-size: 0.90rem;
+    line-height: 1.35;
+}
+
+.clip-preview-code {
+    font-family: monospace;
+    font-size: 0.82rem;
+    line-height: 1.35;
+    background-color: alpha(@window_fg_color, 0.05);
+    border-radius: 8px;
+    padding: 6px 8px;
+}
+
+.clip-preview-url {
+    color: @accent_color;
+    font-size: 0.88rem;
+}
+
+.clip-image-frame {
+    border-radius: 8px;
+    background-color: alpha(@window_fg_color, 0.04);
+    padding: 4px;
+}
+
+.clip-meta {
+    font-size: 0.74rem;
+    opacity: 0.65;
+}
+
+.clip-badge {
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background-color: alpha(@window_fg_color, 0.08);
+    opacity: 0.85;
+}
+
+.clip-badge-url {
+    background-color: alpha(@accent_bg_color, 0.16);
+    color: @accent_color;
+}
+
+.clip-badge-shortcut {
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background-color: alpha(@window_fg_color, 0.07);
+    opacity: 0.65;
+}
+
+.card-action-btn {
+    min-width: 26px;
+    min-height: 26px;
+    padding: 3px;
+    border-radius: 7px;
+    opacity: 0.65;
+    transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.card-action-btn:hover {
+    opacity: 1.0;
+    background-color: alpha(@window_fg_color, 0.09);
+}
+
+.card-pin-active {
+    opacity: 1.0;
+    color: @accent_color;
+}
+
+.status-banner {
+    border-radius: 10px;
+    padding: 6px 10px;
+    background-color: alpha(@warning_bg_color, 0.18);
+    border: 1px solid alpha(@warning_bg_color, 0.35);
+    font-size: 0.80rem;
+}
+
+.popup-footer {
+    padding: 4px 4px 0 4px;
+    font-size: 0.73rem;
+    opacity: 0.60;
+}
+
+.empty-state-box {
+    padding: 36px 20px;
+    opacity: 0.75;
+}

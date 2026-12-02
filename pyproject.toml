@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ubuntu-clipboard-manager"
+version = "1.0.0"
+description = "Lightweight, modern Windows 11-inspired clipboard history manager for Ubuntu"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+
+[project.scripts]
+ubuntu-clipboard-manager = "ubuntu_clipboard_manager.main:main"
+
+[tool.setuptools.packages.find]
+include = ["ubuntu_clipboard_manager*"]
+
+[tool.setuptools.package-data]
+ubuntu_clipboard_manager = ["ui/*.css"]

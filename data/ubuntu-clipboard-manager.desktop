@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Ubuntu Clipboard Manager
+GenericName=Clipboard History
+Comment=View, search, pin, and reuse your clipboard history (Super+V)
+Exec=ubuntu-clipboard-manager --toggle
+Icon=ubuntu-clipboard-manager
+Terminal=false
+Categories=Utility;GTK;
+Keywords=clipboard;history;paste;copy;
+StartupNotify=false
+X-GNOME-UsesNotifications=false

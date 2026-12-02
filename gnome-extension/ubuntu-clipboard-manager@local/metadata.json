@@ -1,0 +1,10 @@
+{
+  "uuid": "ubuntu-clipboard-manager@local",
+  "name": "Ubuntu Clipboard Manager Bridge",
+  "description": "Wayland-native clipboard monitoring and restoration bridge for Ubuntu Clipboard Manager",
+  "shell-version": [
+    "45",
+    "46"
+  ],
+  "version": 1
+}

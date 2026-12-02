@@ -1,0 +1,13 @@
+Package: ubuntu-clipboard-manager
+Version: 1.0.0
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Ubuntu Clipboard Manager Contributors <support@localhost>
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, python3-pil, wl-clipboard, xclip
+Recommends: gnome-shell-extension-appindicator
+Description: Lightweight Windows 11-inspired clipboard history manager for Ubuntu
+ A standalone local clipboard history manager built with Python, GTK4,
+ Libadwaita, and SQLite. Features Super+V shortcut integration, search,
+ pinning, image previews, password-manager exclusions, and background
+ monitoring on GNOME Wayland and X11.

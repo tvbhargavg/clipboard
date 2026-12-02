@@ -1,0 +1,43 @@
+#!/bin/sh
+set -e
+
+cleanup_user_session() {
+    USER_UID="$1"
+    BUS_SOCK="/run/user/$USER_UID/bus"
+    [ -S "$BUS_SOCK" ] || return 0
+
+    TARGET_USER="$(getent passwd "$USER_UID" | cut -d: -f1)"
+    USER_HOME="$(getent passwd "$USER_UID" | cut -d: -f6)"
+    [ -n "$TARGET_USER" ] && [ -n "$USER_HOME" ] || return 0
+
+    DBUS_ADDR="unix:path=$BUS_SOCK"
+    runuser -u "$TARGET_USER" -- env \
+        HOME="$USER_HOME" \
+        XDG_RUNTIME_DIR="/run/user/$USER_UID" \
+        DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" \
+        ubuntu-clipboard-manager --quit </dev/null >/dev/null 2>&1 || true
+    runuser -u "$TARGET_USER" -- env \
+        HOME="$USER_HOME" \
+        XDG_RUNTIME_DIR="/run/user/$USER_UID" \
+        DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" \
+        ubuntu-clipboard-manager --restore-shortcut </dev/null >/dev/null 2>&1 || true
+    runuser -u "$TARGET_USER" -- env \
+        HOME="$USER_HOME" \
+        XDG_RUNTIME_DIR="/run/user/$USER_UID" \
+        DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" \
+        gnome-extensions disable ubuntu-clipboard-manager@local </dev/null >/dev/null 2>&1 || true
+}
+
+case "$1" in
+    remove|deconfigure)
+        for BUS_SOCK in /run/user/*/bus; do
+            [ -S "$BUS_SOCK" ] || continue
+            UID_NUM="$(basename "$(dirname "$BUS_SOCK")")"
+            if [ "$UID_NUM" -ge 1000 ] 2>/dev/null; then
+                cleanup_user_session "$UID_NUM"
+            fi
+        done
+        ;;
+esac
+
+exit 0

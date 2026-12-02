@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ubuntu Clipboard Manager
+Comment=Background clipboard history monitor
+Exec=ubuntu-clipboard-manager --daemon
+Icon=ubuntu-clipboard-manager
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=1
+OnlyShowIn=GNOME;Ubuntu;KDE;XFCE;MATE;Cinnamon;
