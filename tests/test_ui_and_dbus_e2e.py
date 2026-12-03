@@ -104,7 +104,17 @@ bus.call_sync(DBUS_BUS_NAME, DBUS_OBJECT_PATH, DBUS_INTERFACE, "Show", None, Non
 time.sleep(0.25)
 bus.call_sync(DBUS_BUS_NAME, DBUS_OBJECT_PATH, DBUS_INTERFACE, "Toggle", None, None, Gio.DBusCallFlags.NONE, 2000, None)
 time.sleep(0.15)
-bus.call_sync(DBUS_BUS_NAME, DBUS_OBJECT_PATH, DBUS_INTERFACE, "Toggle", None, None, Gio.DBusCallFlags.NONE, 2000, None)
+bus.call_sync(
+    DBUS_BUS_NAME, DBUS_OBJECT_PATH, DBUS_INTERFACE,
+    "ToggleWithToken", GLib.Variant("(s)", ("test-token-123",)),
+    None, Gio.DBusCallFlags.NONE, 2000, None
+)
+time.sleep(0.15)
+bus.call_sync(
+    DBUS_BUS_NAME, DBUS_OBJECT_PATH, DBUS_INTERFACE,
+    "ShowWithToken", GLib.Variant("(s)", ("test-token-456",)),
+    None, Gio.DBusCallFlags.NONE, 2000, None
+)
 time.sleep(0.15)
 bus.call_sync(DBUS_BUS_NAME, DBUS_OBJECT_PATH, DBUS_INTERFACE, "Hide", None, None, Gio.DBusCallFlags.NONE, 2000, None)
 
@@ -148,6 +158,122 @@ print("E2E_SUCCESS", flush=True)
             )
             self.assertIn("E2E_SUCCESS", res.stdout)
             self.assertNotIn("Theme parser error", res.stderr)
+            self.assertNotIn("Failed to set text", res.stderr)
+
+    def test_popup_reopen_and_preferences_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime_dir = Path(tmp) / "run"
+            runtime_dir.mkdir(parents=True, exist_ok=True)
+            env = os.environ.copy()
+            env["XDG_CONFIG_HOME"] = str(Path(tmp) / "cfg")
+            env["XDG_DATA_HOME"] = str(Path(tmp) / "data")
+            env["XDG_RUNTIME_DIR"] = str(runtime_dir)
+            env["GDK_BACKEND"] = "broadway"
+            env["BROADWAY_DISPLAY"] = ":18"
+            env["ADW_DISABLE_PORTAL"] = "1"
+            env["XDG_CURRENT_DESKTOP"] = "X-Test"
+
+            script = r"""
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Adw, Gdk, GLib
+from ubuntu_clipboard_manager.clipboard_backend import ClipboardManager
+from ubuntu_clipboard_manager.config import AppConfig
+from ubuntu_clipboard_manager.storage import ClipboardStorage
+from ubuntu_clipboard_manager.ui.popup import ClipboardPopupWindow
+from ubuntu_clipboard_manager.ui.preferences import PreferencesWindow
+
+app = Adw.Application(application_id="org.local.TestUI")
+def on_activate(a):
+    cfg = AppConfig()
+    st = ClipboardStorage()
+    mgr = ClipboardManager(st, cfg)
+    mgr.record_text("first item", "gedit")
+    mgr.record_text("second item", "code")
+    win = ClipboardPopupWindow(
+        application=a, storage=st, manager=mgr, config=cfg,
+        on_pause_toggled=lambda p: None,
+        on_config_changed=lambda c: None,
+        on_apply_shortcut=lambda s: (True, f"Bound to {s}"),
+        on_restore_shortcut=lambda: (True, "Restored"),
+        check_extension_active=lambda: True,
+    )
+    win.show_popup()
+    def step1():
+        assert win.is_visible()
+        row = win._list_box.get_row_at_index(0)
+        assert row is not None
+        win._activate_item(row.item)
+        assert not win.is_visible()
+        GLib.timeout_add(120, step2)
+        return False
+    def step2():
+        win.show_popup(activation_token="tok-1")
+        assert win.is_visible()
+        assert win._list_box.get_row_at_index(0) is not None
+        prefs = PreferencesWindow(
+            parent=win, config=cfg,
+            on_config_changed=lambda c: None,
+            on_apply_shortcut=lambda s: (True, f"Bound to {s}"),
+            on_restore_shortcut=lambda: (True, "Restored"),
+            on_prune_now=lambda: 0,
+        )
+        prefs.present()
+        def check_prefs():
+            assert prefs.get_width() >= 600, f"Expected prefs width >= 600, got {prefs.get_width()}"
+            assert prefs._shortcut_row.get_subtitle() == "Super+V", prefs._shortcut_row.get_subtitle()
+            prefs._start_shortcut_capture(None)
+            def after_cap():
+                h = prefs._shortcut_row.get_height()
+                assert h < 95, f"Shortcut row wrapped too tall: {h}px"
+                assert prefs._capture_btn.get_label() == "Press keys…"
+                # Simulate Esc cancelling capture
+                handled = prefs._on_key_pressed(None, Gdk.KEY_Escape, 0, Gdk.ModifierType(0))
+                assert handled is True
+                assert prefs._capture_btn.get_label() == "Change…"
+                assert prefs._shortcut_status_row.get_subtitle() == "Active"
+                st.close()
+                a.quit()
+                return False
+            GLib.timeout_add(100, after_cap)
+            return False
+        GLib.timeout_add(100, check_prefs)
+        return False
+    GLib.timeout_add(100, step1)
+
+app.connect("activate", on_activate)
+app.run([])
+print("UI_LAYOUT_OK", flush=True)
+"""
+            script_path = Path(tmp) / "ui_test.py"
+            script_path.write_text(script, encoding="utf-8")
+            sock_path = runtime_dir / "bw.sock"
+            cmd = (
+                f"gtk4-broadwayd -u {sock_path} :18 >/dev/null 2>&1 & "
+                "BW_PID=$!; "
+                "sleep 0.3; "
+                f"PYTHONPATH=/var/www/html/clipboard python3 {script_path}; "
+                "RC=$?; "
+                "kill $BW_PID 2>/dev/null || true; "
+                "wait $BW_PID 2>/dev/null || true; "
+                "exit $RC"
+            )
+            res = subprocess.run(
+                ["dbus-run-session", "--", "bash", "-c", cmd],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15.0,
+            )
+            self.assertEqual(
+                res.returncode,
+                0,
+                msg=f"UI layout test failed (rc={res.returncode})\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}",
+            )
+            self.assertIn("UI_LAYOUT_OK", res.stdout)
+            self.assertNotIn("Failed to set text", res.stderr)
 
 
 if __name__ == "__main__":

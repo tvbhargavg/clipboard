@@ -39,8 +39,18 @@ def _keyval_to_accel(keyval: int, state: Gdk.ModifierType) -> str | None:
     return name or None
 
 
+def _format_shortcut_label(binding: str) -> str:
+    """Format a GTK/GNOME accelerator string into a clean human-readable label."""
+    ok, keyval, mods = Gtk.accelerator_parse(binding)
+    if ok and keyval:
+        label = Gtk.accelerator_get_label(keyval, mods)
+        if label:
+            return label
+    return binding
+
+
 class PreferencesWindow(Adw.PreferencesWindow):
-    """Compact settings dialog for storage, appearance, shortcut, and privacy."""
+    """Settings dialog for storage, appearance, shortcut, and privacy."""
 
     def __init__(
         self,
@@ -53,7 +63,8 @@ class PreferencesWindow(Adw.PreferencesWindow):
     ) -> None:
         super().__init__(transient_for=parent, modal=True)
         self.set_title("Clipboard Preferences")
-        self.set_default_size(460, 520)
+        self.set_default_size(620, 560)
+        self.set_size_request(500, 440)
         self.set_search_enabled(False)
 
         self._config = config
@@ -68,7 +79,7 @@ class PreferencesWindow(Adw.PreferencesWindow):
             title="General", icon_name="preferences-system-symbolic"
         )
 
-        ui_group = Adw.PreferencesGroup(title="Popup & Appearance")
+        ui_group = Adw.PreferencesGroup(title="Popup and Appearance")
 
         self._theme_row = Adw.ComboRow(title="Theme")
         self._theme_row.set_subtitle("Follow Ubuntu style or force light/dark mode")
@@ -104,26 +115,36 @@ class PreferencesWindow(Adw.PreferencesWindow):
         )
         self._shortcut_row = Adw.ActionRow(
             title="Open Clipboard Popup",
-            subtitle=config.shortcut_binding,
+            subtitle=_format_shortcut_label(config.shortcut_binding),
         )
-        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        btn_box.set_valign(Gtk.Align.CENTER)
+        self._shortcut_row.set_use_markup(False)
+        self._shortcut_row.set_title_lines(1)
+        self._shortcut_row.set_subtitle_lines(1)
 
         self._capture_btn = Gtk.Button(label="Change…")
+        self._capture_btn.set_valign(Gtk.Align.CENTER)
+        self._capture_btn.set_tooltip_text("Click and press a new keyboard shortcut")
         self._capture_btn.connect("clicked", self._start_shortcut_capture)
-        btn_box.append(self._capture_btn)
-
-        reset_btn = Gtk.Button(label="Default (Super+V)")
-        reset_btn.connect("clicked", self._reset_shortcut_default)
-        btn_box.append(reset_btn)
-
-        self._shortcut_row.add_suffix(btn_box)
+        self._shortcut_row.add_suffix(self._capture_btn)
         shortcut_group.add(self._shortcut_row)
+
+        reset_row = Adw.ActionRow(
+            title="Reset to Default",
+            subtitle="Restore Super+V shortcut",
+        )
+        reset_row.set_use_markup(False)
+        reset_row.set_title_lines(1)
+        reset_btn = Gtk.Button(label="Default (Super+V)")
+        reset_btn.set_valign(Gtk.Align.CENTER)
+        reset_btn.connect("clicked", self._reset_shortcut_default)
+        reset_row.add_suffix(reset_btn)
+        shortcut_group.add(reset_row)
 
         self._shortcut_status_row = Adw.ActionRow(
             title="GNOME Shortcut Status",
             subtitle="Active",
         )
+        self._shortcut_status_row.set_use_markup(False)
         shortcut_group.add(self._shortcut_status_row)
         general_page.add(shortcut_group)
 
@@ -177,6 +198,7 @@ class PreferencesWindow(Adw.PreferencesWindow):
         self.add(privacy_page)
 
         key_ctrl = Gtk.EventControllerKey()
+        key_ctrl.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         key_ctrl.connect("key-pressed", self._on_key_pressed)
         self.add_controller(key_ctrl)
 
@@ -214,18 +236,19 @@ class PreferencesWindow(Adw.PreferencesWindow):
         self._config.excluded_apps = items
         self._save_and_notify()
 
-    def _start_shortcut_capture(self, _btn: Gtk.Button) -> None:
+    def _start_shortcut_capture(self, _btn: Gtk.Button | None) -> None:
         self._capturing_shortcut = True
-        self._capture_btn.set_label("Press keys… (Esc cancels)")
+        self._capture_btn.set_label("Press keys…")
+        self._shortcut_status_row.set_subtitle("Waiting for shortcut key press… (Esc to cancel)")
 
-    def _reset_shortcut_default(self, _btn: Gtk.Button) -> None:
+    def _reset_shortcut_default(self, _btn: Gtk.Button | None) -> None:
         self._capturing_shortcut = False
         self._capture_btn.set_label("Change…")
         ok, msg = self._on_apply_shortcut("<Super>v")
         if ok:
             self._config.shortcut_binding = "<Super>v"
             self._save_and_notify()
-            self._shortcut_row.set_subtitle("<Super>v")
+            self._shortcut_row.set_subtitle(_format_shortcut_label("<Super>v"))
         self._shortcut_status_row.set_subtitle(msg)
 
     def _on_key_pressed(
@@ -241,6 +264,7 @@ class PreferencesWindow(Adw.PreferencesWindow):
         if keyval == Gdk.KEY_Escape:
             self._capturing_shortcut = False
             self._capture_btn.set_label("Change…")
+            self._shortcut_status_row.set_subtitle("Active")
             return True
 
         accel = _keyval_to_accel(keyval, state)
@@ -253,6 +277,6 @@ class PreferencesWindow(Adw.PreferencesWindow):
         if ok:
             self._config.shortcut_binding = accel
             self._save_and_notify()
-            self._shortcut_row.set_subtitle(accel)
+            self._shortcut_row.set_subtitle(_format_shortcut_label(accel))
         self._shortcut_status_row.set_subtitle(msg)
         return True

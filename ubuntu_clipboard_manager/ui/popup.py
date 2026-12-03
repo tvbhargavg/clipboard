@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -15,6 +16,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk
 
 from ..clipboard_backend import ClipboardManager
 from ..config import AppConfig
+from ..dbus_service import activate_popup_via_extension
 from ..models import ClipboardItem, ContentType
 from ..storage import ClipboardStorage
 from .card import ClipboardCardRow
@@ -75,6 +77,10 @@ class ClipboardPopupWindow(Adw.ApplicationWindow):
         self._dialog_open: bool = False
         self._search_timer_id: int = 0
         self._last_copied_flash_id: int = 0
+        self._last_show_monotonic: float = 0.0
+        self._activate_retry_id: int = 0
+        self._suppress_search_change: bool = False
+        self._prefs_win: PreferencesWindow | None = None
 
         self.set_title("Clipboard")
         self.set_default_size(396, 540)
@@ -248,27 +254,60 @@ class ClipboardPopupWindow(Adw.ApplicationWindow):
         key_ctrl.connect("key-pressed", self._on_key_pressed)
         self.add_controller(key_ctrl)
 
-    def show_popup(self) -> None:
+    def show_popup(self, activation_token: str | None = None) -> None:
         """Present popup, focus search, and capture current clipboard if needed."""
+        self._last_show_monotonic = time.monotonic()
+        if self._activate_retry_id:
+            GLib.source_remove(self._activate_retry_id)
+            self._activate_retry_id = 0
+
         self.manager.capture_from_gdk_clipboard()
         self._sync_pause_state_ui()
         self.refresh_list()
+        self.set_default_size(396, 540)
+        if activation_token:
+            self.set_startup_id(activation_token)
+        self.set_visible(True)
         self.present()
+        activate_popup_via_extension()
+        self._activate_retry_id = GLib.timeout_add(60, self._ensure_popup_activated)
         self._search_entry.grab_focus()
         first_row = self._list_box.get_row_at_index(0)
         if first_row is not None:
             self._list_box.select_row(first_row)
 
-    def hide_popup(self) -> None:
-        if self._search_entry.get_text():
-            self._search_entry.set_text("")
-        self.hide()
+    def _ensure_popup_activated(self) -> bool:
+        self._activate_retry_id = 0
+        if self.is_visible() and not self.is_active():
+            activate_popup_via_extension()
+        return False
 
-    def toggle_popup(self) -> None:
+    def hide_popup(self) -> None:
+        if self._activate_retry_id:
+            GLib.source_remove(self._activate_retry_id)
+            self._activate_retry_id = 0
+        if self._search_timer_id:
+            GLib.source_remove(self._search_timer_id)
+            self._search_timer_id = 0
+        if self._search_entry.get_text():
+            self._suppress_search_change = True
+            self._search_entry.set_text("")
+            self._suppress_search_change = False
+        self.set_visible(False)
+
+    def toggle_popup(self, activation_token: str | None = None) -> None:
         if self.is_visible():
-            self.hide_popup()
+            session = os.environ.get("XDG_SESSION_TYPE", "").lower()
+            if (
+                session == "wayland"
+                and not self.is_active()
+                and (time.monotonic() - self._last_show_monotonic) > 0.3
+            ):
+                self.show_popup(activation_token=activation_token)
+            else:
+                self.hide_popup()
         else:
-            self.show_popup()
+            self.show_popup(activation_token=activation_token)
 
     def _sync_pause_state_ui(self) -> None:
         paused = self.config.monitoring_paused
@@ -350,6 +389,8 @@ class ClipboardPopupWindow(Adw.ApplicationWindow):
             self._list_box.select_row(first)
 
     def _on_search_changed(self, _entry: Gtk.SearchEntry) -> None:
+        if self._suppress_search_change:
+            return
         if self._search_timer_id:
             GLib.source_remove(self._search_timer_id)
         self._search_timer_id = GLib.timeout_add(90, self._run_debounced_search)
@@ -429,7 +470,10 @@ class ClipboardPopupWindow(Adw.ApplicationWindow):
             self.storage.clear_history(keep_pinned=False)
             self.refresh_list()
 
-    def _on_prefs_clicked(self, _btn: Gtk.Button) -> None:
+    def _on_prefs_clicked(self, _btn: Gtk.Button | None) -> None:
+        if self._prefs_win is not None:
+            self._prefs_win.present()
+            return
         self._dialog_open = True
         win = PreferencesWindow(
             parent=self,
@@ -441,10 +485,12 @@ class ClipboardPopupWindow(Adw.ApplicationWindow):
                 self.config.max_history_items, self.config.retention_days
             ),
         )
+        self._prefs_win = win
         win.connect("close-request", self._on_prefs_closed)
         win.present()
 
     def _on_prefs_closed(self, _win: Gtk.Window) -> bool:
+        self._prefs_win = None
         self._dialog_open = False
         self.refresh_list()
         return False
@@ -454,6 +500,8 @@ class ClipboardPopupWindow(Adw.ApplicationWindow):
         self._on_config_changed(new_cfg)
 
     def _on_is_active_changed(self, _win: Gtk.Window, _pspec: object) -> None:
+        if (time.monotonic() - self._last_show_monotonic) < 0.25:
+            return
         if (
             self.config.close_on_focus_loss
             and not self._dialog_open

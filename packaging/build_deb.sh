@@ -38,6 +38,13 @@ if [ "$#" -eq 1 ]; then
     case "$1" in
         --toggle)
             if command -v gdbus >/dev/null 2>&1; then
+                if [ -n "${XDG_ACTIVATION_TOKEN:-}" ]; then
+                    gdbus call --session \
+                        --dest org.local.UbuntuClipboardManager \
+                        --object-path /org/local/UbuntuClipboardManager \
+                        --method org.local.UbuntuClipboardManager.ToggleWithToken \
+                        "$XDG_ACTIVATION_TOKEN" >/dev/null 2>&1 && exit 0
+                fi
                 gdbus call --session \
                     --dest org.local.UbuntuClipboardManager \
                     --object-path /org/local/UbuntuClipboardManager \
@@ -46,6 +53,13 @@ if [ "$#" -eq 1 ]; then
             ;;
         --show)
             if command -v gdbus >/dev/null 2>&1; then
+                if [ -n "${XDG_ACTIVATION_TOKEN:-}" ]; then
+                    gdbus call --session \
+                        --dest org.local.UbuntuClipboardManager \
+                        --object-path /org/local/UbuntuClipboardManager \
+                        --method org.local.UbuntuClipboardManager.ShowWithToken \
+                        "$XDG_ACTIVATION_TOKEN" >/dev/null 2>&1 && exit 0
+                fi
                 gdbus call --session \
                     --dest org.local.UbuntuClipboardManager \
                     --object-path /org/local/UbuntuClipboardManager \

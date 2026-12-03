@@ -209,6 +209,9 @@ class ClipboardManager:
             cb = display.get_clipboard()
             self._gdk_clipboard = cb
 
+        if cb.is_local():
+            return
+
         formats = cb.get_formats()
         mimes = list(formats.get_mime_types()) if formats else []
         if is_sensitive_source("", mimes, self.config.excluded_apps):
@@ -245,21 +248,56 @@ class ClipboardManager:
             stream, _out_mime = clipboard.read_finish(res)
             if stream is None:
                 return
-            chunks: list[bytes] = []
-            total = 0
-            limit = self.config.max_image_bytes + 1
-            while total < limit:
-                gbytes = stream.read_bytes(65536, None)
-                chunk = gbytes.get_data()
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                total += len(chunk)
-            stream.close(None)
-            if 0 < total <= self.config.max_image_bytes:
-                self.record_image(b"".join(chunks), mime_type)
+            self._read_image_stream_async(stream, mime_type, [], 0)
         except GLib.Error:
             pass
+
+    def _read_image_stream_async(
+        self,
+        stream: Gio.InputStream,
+        mime_type: str,
+        chunks: list[bytes],
+        total: int,
+    ) -> None:
+        limit = self.config.max_image_bytes + 1
+        if total >= limit:
+            try:
+                stream.close(None)
+            except GLib.Error:
+                pass
+            return
+
+        def _on_chunk(src: Gio.InputStream, res: Gio.AsyncResult) -> None:
+            try:
+                gbytes = src.read_bytes_finish(res)
+                chunk = gbytes.get_data() if gbytes is not None else b""
+            except GLib.Error:
+                try:
+                    src.close(None)
+                except GLib.Error:
+                    pass
+                return
+
+            if not chunk:
+                try:
+                    src.close(None)
+                except GLib.Error:
+                    pass
+                if 0 < total <= self.config.max_image_bytes:
+                    self.record_image(b"".join(chunks), mime_type)
+                return
+
+            chunks.append(chunk)
+            new_total = total + len(chunk)
+            if new_total > self.config.max_image_bytes:
+                try:
+                    src.close(None)
+                except GLib.Error:
+                    pass
+                return
+            self._read_image_stream_async(src, mime_type, chunks, new_total)
+
+        stream.read_bytes_async(65536, GLib.PRIORITY_DEFAULT, None, _on_chunk)
 
     def copy_item_to_clipboard(self, item: ClipboardItem) -> bool:
         """Restore a stored ClipboardItem back to the system clipboard."""
@@ -275,11 +313,12 @@ class ClipboardManager:
             # Prefer GNOME Shell St.Clipboard if active so ownership persists reliably
             ok = set_clipboard_via_extension(image_bytes=data, mime_type="image/png")
 
-            display = Gdk.Display.get_default()
-            if display is not None:
-                provider = Gdk.ContentProvider.new_for_bytes("image/png", GLib.Bytes.new(data))
-                display.get_clipboard().set_content(provider)
-                ok = True
+            if not ok:
+                display = Gdk.Display.get_default()
+                if display is not None:
+                    provider = Gdk.ContentProvider.new_for_bytes("image/png", GLib.Bytes.new(data))
+                    display.get_clipboard().set_content(provider)
+                    ok = True
 
             if not ok and shutil.which("wl-copy"):
                 subprocess.Popen(
@@ -293,10 +332,11 @@ class ClipboardManager:
         self._mark_ignore(compute_text_hash(text))
         ok = set_clipboard_via_extension(text=text)
 
-        display = Gdk.Display.get_default()
-        if display is not None:
-            display.get_clipboard().set(text)
-            ok = True
+        if not ok:
+            display = Gdk.Display.get_default()
+            if display is not None:
+                display.get_clipboard().set(text)
+                ok = True
 
         if not ok and os.environ.get("XDG_SESSION_TYPE", "").lower() == "x11" and shutil.which("xclip"):
             proc = subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE)

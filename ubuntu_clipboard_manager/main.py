@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import signal
 import sys
 
@@ -87,8 +88,8 @@ def _create_app(start_hidden: bool) -> object:
             )
 
             self._dbus = ClipboardDBusService(
-                on_toggle=lambda: GLib.idle_add(self._toggle_popup),
-                on_show=lambda: GLib.idle_add(self._show_popup),
+                on_toggle=lambda token=None: GLib.idle_add(self._toggle_popup, token),
+                on_show=lambda token=None: GLib.idle_add(self._show_popup, token),
                 on_hide=lambda: GLib.idle_add(self._hide_popup),
                 on_quit=lambda: GLib.idle_add(self.quit_app),
                 on_set_paused=lambda p: GLib.idle_add(self._set_paused, p),
@@ -100,11 +101,11 @@ def _create_app(start_hidden: bool) -> object:
             self._manager.start_monitoring()
 
             self._tray = TrayIndicator(
-                on_open=lambda: GLib.idle_add(self._show_popup),
+                on_open=lambda token=None: GLib.idle_add(self._show_popup, token),
                 on_toggle_pause=lambda: GLib.idle_add(
                     self._set_paused, not self._config.monitoring_paused
                 ),
-                on_open_prefs=lambda: GLib.idle_add(self._open_prefs),
+                on_open_prefs=lambda token=None: GLib.idle_add(self._open_prefs, token),
                 on_clear_unpinned=lambda: GLib.idle_add(self._clear_unpinned),
                 on_quit=lambda: GLib.idle_add(self.quit_app),
                 is_paused=lambda: self._config.monitoring_paused,
@@ -134,14 +135,14 @@ def _create_app(start_hidden: bool) -> object:
             if self._popup is not None and self._popup.is_visible():
                 self._popup.refresh_list()
 
-        def _toggle_popup(self) -> bool:
+        def _toggle_popup(self, activation_token: str | None = None) -> bool:
             if self._popup is not None:
-                self._popup.toggle_popup()
+                self._popup.toggle_popup(activation_token=activation_token)
             return False
 
-        def _show_popup(self) -> bool:
+        def _show_popup(self, activation_token: str | None = None) -> bool:
             if self._popup is not None:
-                self._popup.show_popup()
+                self._popup.show_popup(activation_token=activation_token)
             return False
 
         def _hide_popup(self) -> bool:
@@ -149,9 +150,9 @@ def _create_app(start_hidden: bool) -> object:
                 self._popup.hide_popup()
             return False
 
-        def _open_prefs(self) -> bool:
+        def _open_prefs(self, activation_token: str | None = None) -> bool:
             if self._popup is not None:
-                self._popup.show_popup()
+                self._popup.show_popup(activation_token=activation_token)
                 self._popup._on_prefs_clicked(None)
             return False
 
@@ -246,13 +247,15 @@ def main(argv: list[str] | None = None) -> int:
         call_daemon_method("Hide")
         return 0
 
+    token = os.environ.get("XDG_ACTIVATION_TOKEN") or None
+
     if args.toggle:
-        if call_daemon_method("Toggle"):
+        if call_daemon_method("Toggle", activation_token=token):
             return 0
         # Daemon not running yet: start it with popup visible
         start_hidden = False
     elif args.show:
-        if call_daemon_method("Show"):
+        if call_daemon_method("Show", activation_token=token):
             return 0
         start_hidden = False
     elif args.daemon:
@@ -261,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         start_hidden = True
     else:
         # Launched from app launcher: if daemon already runs, show popup; otherwise start & show
-        if call_daemon_method("Show"):
+        if call_daemon_method("Show", activation_token=token):
             return 0
         start_hidden = False
 

@@ -18,7 +18,13 @@ INTROSPECTION_XML = f"""
 <node>
   <interface name="{DBUS_INTERFACE}">
     <method name="Toggle"/>
+    <method name="ToggleWithToken">
+      <arg type="s" name="activation_token" direction="in"/>
+    </method>
     <method name="Show"/>
+    <method name="ShowWithToken">
+      <arg type="s" name="activation_token" direction="in"/>
+    </method>
     <method name="Hide"/>
     <method name="Quit"/>
     <method name="Ping">
@@ -54,8 +60,8 @@ class ClipboardDBusService:
 
     def __init__(
         self,
-        on_toggle: Callable[[], None],
-        on_show: Callable[[], None],
+        on_toggle: Callable[[str | None], None],
+        on_show: Callable[[str | None], None],
         on_hide: Callable[[], None],
         on_quit: Callable[[], None],
         on_set_paused: Callable[[bool], None],
@@ -132,10 +138,18 @@ class ClipboardDBusService:
     ) -> None:
         try:
             if method_name == "Toggle":
-                self._on_toggle()
+                self._on_toggle(None)
+                invocation.return_value(None)
+            elif method_name == "ToggleWithToken":
+                (token,) = parameters.unpack()
+                self._on_toggle(token or None)
                 invocation.return_value(None)
             elif method_name == "Show":
-                self._on_show()
+                self._on_show(None)
+                invocation.return_value(None)
+            elif method_name == "ShowWithToken":
+                (token,) = parameters.unpack()
+                self._on_show(token or None)
                 invocation.return_value(None)
             elif method_name == "Hide":
                 self._on_hide()
@@ -176,16 +190,25 @@ class ClipboardDBusService:
             )
 
 
-def call_daemon_method(method_name: str, timeout_ms: int = 1200) -> bool:
-    """Invoke a zero-arg method on an already-running daemon over Session D-Bus."""
+def call_daemon_method(
+    method_name: str,
+    timeout_ms: int = 1200,
+    activation_token: str | None = None,
+) -> bool:
+    """Invoke a method on an already-running daemon over Session D-Bus."""
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        target_method = method_name
+        params: GLib.Variant | None = None
+        if activation_token and method_name in ("Toggle", "Show"):
+            target_method = f"{method_name}WithToken"
+            params = GLib.Variant("(s)", (activation_token,))
         bus.call_sync(
             DBUS_BUS_NAME,
             DBUS_OBJECT_PATH,
             DBUS_INTERFACE,
-            method_name,
-            None,
+            target_method,
+            params,
             None,
             Gio.DBusCallFlags.NONE,
             timeout_ms,
@@ -193,7 +216,29 @@ def call_daemon_method(method_name: str, timeout_ms: int = 1200) -> bool:
         )
         return True
     except GLib.Error:
+        if activation_token and method_name in ("Toggle", "Show"):
+            return call_daemon_method(method_name, timeout_ms=timeout_ms, activation_token=None)
         return False
+
+
+def activate_popup_via_extension() -> None:
+    """Asynchronously ask the GNOME Shell extension to raise and focus the popup."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call(
+            EXT_DBUS_BUS_NAME,
+            EXT_DBUS_OBJECT_PATH,
+            EXT_DBUS_INTERFACE,
+            "ActivatePopup",
+            None,
+            GLib.VariantType("(b)"),
+            Gio.DBusCallFlags.NONE,
+            400,
+            None,
+            None,
+        )
+    except GLib.Error:
+        pass
 
 
 def is_extension_bridge_active(timeout_ms: int = 400) -> bool:

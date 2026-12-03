@@ -3,6 +3,7 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const DAEMON_BUS_NAME = 'org.local.UbuntuClipboardManager';
 const DAEMON_OBJECT_PATH = '/org/local/UbuntuClipboardManager';
@@ -23,6 +24,9 @@ const EXT_INTERFACE_XML = `
       <arg type="ay" name="data" direction="in"/>
       <arg type="s" name="mime_type" direction="in"/>
     </method>
+    <method name="ActivatePopup">
+      <arg type="b" name="activated" direction="out"/>
+    </method>
   </interface>
 </node>`;
 
@@ -37,8 +41,20 @@ export default class UbuntuClipboardExtension extends Extension {
         this._clipboard = St.Clipboard.get_default();
         this._cancellable = new Gio.Cancellable();
         this._pendingTimerId = 0;
+        this._pendingActivateUntil = 0;
+        this._windowCreatedId = 0;
         this._dbusImpl = null;
         this._ownerId = 0;
+
+        this._windowCreatedId = global.display.connect('window-created', (_display, win) => {
+            if (GLib.get_monotonic_time() <= this._pendingActivateUntil && this._isPopupWindow(win)) {
+                this._pendingActivateUntil = 0;
+                GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                    this._activateMetaWindow(win);
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
+        });
 
         this._selectionHandlerId = this._selection.connect(
             'owner-changed',
@@ -66,6 +82,11 @@ export default class UbuntuClipboardExtension extends Extension {
         if (this._pendingTimerId) {
             GLib.source_remove(this._pendingTimerId);
             this._pendingTimerId = 0;
+        }
+        this._pendingActivateUntil = 0;
+        if (this._windowCreatedId) {
+            global.display.disconnect(this._windowCreatedId);
+            this._windowCreatedId = 0;
         }
         if (this._cancellable) {
             this._cancellable.cancel();
@@ -107,6 +128,56 @@ export default class UbuntuClipboardExtension extends Extension {
             mimeType || 'image/png',
             bytes
         );
+    }
+
+    ActivatePopup() {
+        const win = this._findPopupWindow();
+        if (win) {
+            this._pendingActivateUntil = 0;
+            this._activateMetaWindow(win);
+            return true;
+        }
+        // Surface may still be committing on Wayland; activate on window-created within 1s
+        this._pendingActivateUntil = GLib.get_monotonic_time() + 1000000;
+        return false;
+    }
+
+    _isPopupWindow(win) {
+        if (!win)
+            return false;
+        const appId = (win.get_gtk_application_id() || '').toLowerCase();
+        const wmClass = (win.get_wm_class() || '').toLowerCase();
+        return appId === 'org.local.ubuntuclipboardmanager' ||
+            wmClass === 'ubuntu-clipboard-manager';
+    }
+
+    _findPopupWindow() {
+        let fallback = null;
+        for (const actor of global.get_window_actors()) {
+            const win = actor.meta_window;
+            if (!this._isPopupWindow(win))
+                continue;
+            if (win.get_title() === 'Clipboard')
+                return win;
+            fallback = win;
+        }
+        return fallback;
+    }
+
+    _activateMetaWindow(win) {
+        if (!win)
+            return;
+        try {
+            const activeWs = global.workspace_manager.get_active_workspace();
+            const winWs = win.get_workspace();
+            if (activeWs && winWs && winWs !== activeWs)
+                win.change_workspace(activeWs);
+            if (win.minimized)
+                win.unminimize();
+            Main.activateWindow(win, global.get_current_time());
+        } catch (_e) {
+            // Ignore transient window destruction errors
+        }
     }
 
     _getFocusedAppName() {

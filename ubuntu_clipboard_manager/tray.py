@@ -116,9 +116,9 @@ class TrayIndicator:
 
     def __init__(
         self,
-        on_open: Callable[[], None],
+        on_open: Callable[[str | None], None],
         on_toggle_pause: Callable[[], None],
-        on_open_prefs: Callable[[], None],
+        on_open_prefs: Callable[[str | None], None],
         on_clear_unpinned: Callable[[], None],
         on_quit: Callable[[], None],
         is_paused: Callable[[], bool],
@@ -139,6 +139,7 @@ class TrayIndicator:
         self._watch_id = 0
         self._revision = 1
         self._bus_name = "org.kde.StatusNotifierItem-ubuntu-clipboard-manager"
+        self._activation_token: str | None = None
 
     def start(self) -> None:
         if self._owner_id:
@@ -272,11 +273,16 @@ class TrayIndicator:
         _path: str,
         _iface: str,
         method_name: str,
-        _params: GLib.Variant,
+        params: GLib.Variant,
         invocation: Gio.DBusMethodInvocation,
     ) -> None:
-        if method_name in ("Activate", "SecondaryActivate", "XAyatanaSecondaryActivate"):
-            self._on_open()
+        if method_name == "ProvideXdgActivationToken":
+            (token,) = params.unpack()
+            self._activation_token = str(token) if token else None
+        elif method_name in ("Activate", "SecondaryActivate", "XAyatanaSecondaryActivate"):
+            token = self._activation_token
+            self._activation_token = None
+            self._on_open(token)
         invocation.return_value(None)
 
     def _menu_items_spec(self) -> list[tuple[int, dict[str, GLib.Variant]]]:
@@ -383,11 +389,15 @@ class TrayIndicator:
 
     def _dispatch_menu_click(self, item_id: int) -> None:
         if item_id == 1:
-            self._on_open()
+            token = self._activation_token
+            self._activation_token = None
+            self._on_open(token)
         elif item_id == 2:
             self._on_toggle_pause()
         elif item_id == 4:
-            self._on_open_prefs()
+            token = self._activation_token
+            self._activation_token = None
+            self._on_open_prefs(token)
         elif item_id == 5:
             self._on_clear_unpinned()
         elif item_id == 7:
